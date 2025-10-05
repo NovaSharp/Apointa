@@ -1,0 +1,62 @@
+using Apointa.Api;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddApointaApiHandlers();
+builder.Services.AddApointaApiBehaviors();
+builder.Services.AddOpenApi();
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    })
+    .AddJwtBearer(options =>
+    {
+        var domain = builder.Configuration["Auth0:Domain"] ?? throw new ArgumentNullException("Auth0:Domain");
+        var audience = builder.Configuration["Auth0:Audience"] ?? throw new ArgumentNullException("Auth0:Audience");
+        options.Authority = $"https://{domain}/";
+        options.Audience = $"{audience}";
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = $"https://{builder.Configuration["Auth0:Domain"]}/",
+            ValidateAudience = true,
+            ValidAudience = $"{builder.Configuration["Auth0:Audience"]}",
+            ValidateLifetime = true
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+
+var app = builder.Build();
+
+// Configure the HTTP request pipeline.
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference(opt =>
+    {
+        opt.Title = "Apointa API";
+        opt.DarkMode = true;
+        opt.Theme = ScalarTheme.Mars;
+        opt.BaseServerUrl = "http://localhost:5248";
+    });
+}
+
+app.UseHttpsRedirection();
+app.UseRouting();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapApointaApiEndpoints();
+app.MapControllers();
+
+app.Run();
+
