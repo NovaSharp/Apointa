@@ -39,7 +39,7 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
 {
     opt.UseSqlite("Data Source=Database/apointa.db");
 });
-
+builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
