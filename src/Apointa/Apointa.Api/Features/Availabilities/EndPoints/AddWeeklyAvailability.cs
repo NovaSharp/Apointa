@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Security.Claims;
+using Apointa.Api.Common.Utility;
 using Apointa.Api.Database;
 using Apointa.Api.Features.Availabilities.Model;
 using Apointa.Api.Models.Entities;
@@ -15,7 +16,7 @@ namespace Apointa.Api.Features.Availabilities.EndPoints;
 
 [Handler]
 [Authorize]
-[MapPost("api/availabilities/AddAvailability")]
+[MapPost("api/availabilities/AddWeeklyAvailability")]
 public static partial class AddWeeklyAvailability
 {
     [Validate]
@@ -27,28 +28,30 @@ public static partial class AddWeeklyAvailability
         public required TimeOnly StartTime { get; init; }
         [NotEmpty]
         public required TimeOnly EndTime { get; init; }
-   
+        private static void AdditionalValidations(ValidationResult errors, AddWeeklyAvailabilityCommand target)
+        {
+            
+            if (target.StartTime > target.EndTime)
+            {
+                errors.Add(new ValidationError()
+                {
+                    PropertyName =$"{nameof(target.StartTime)} &&  {nameof(target.EndTime)}",
+                    ErrorMessage = "Start time is greater than end time"
+                });
+            }
+            
+        }
     }
     private static async ValueTask<Results<BadRequest<string> , Ok<WeeklyAvailabilityResponse> , NotFound<string>>> HandleAsync(AddWeeklyAvailabilityCommand addWeeklyAvailabilityCommand,    [FromServices]AppDbContext context ,    [FromServices]IHttpContextAccessor httpContextAccessor, CancellationToken token)
     {
-        var currentuser =  httpContextAccessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier) ?? throw new Exception("User not authenticated");
-        var userId = currentuser.Value;
-        if (userId is null)
-        {
-            return TypedResults.NotFound("Cant Find user id");
-        }
-        var user = await context.AppUsers.FirstOrDefaultAsync(x => x.Id == userId, token) ;
+        var user = await CheckUser.CheckUserAndReturnUser(httpContextAccessor, context, token);
         if (user is null)
         {
-            return TypedResults.NotFound("call the Developer");
+            return TypedResults.NotFound("User not found");
         }
+       
 
-        if (addWeeklyAvailabilityCommand.EndTime < addWeeklyAvailabilityCommand.StartTime)
-        {
-            return TypedResults.BadRequest("Start time cannot be earlier than end time");
-        }
-
-        var weeklyResult = await weeklyTimeavAailability(addWeeklyAvailabilityCommand , context,userId,token);
+        var weeklyResult = await TryAddWeeklyAvailabilityAsync(addWeeklyAvailabilityCommand , context,user.Id,token);
             if (weeklyResult is null)
             {
                 return TypedResults.BadRequest("OverLap Time");
@@ -58,7 +61,7 @@ public static partial class AddWeeklyAvailability
       
     }
 
-    private static async ValueTask<WeeklyTimeAvailability> weeklyTimeavAailability(AddWeeklyAvailabilityCommand command,AppDbContext context ,string userId ,CancellationToken token)
+    private static async ValueTask<WeeklyTimeAvailability> TryAddWeeklyAvailabilityAsync(AddWeeklyAvailabilityCommand command,AppDbContext context ,string userId ,CancellationToken token)
     {
         
         var availability = new WeeklyTimeAvailability()
@@ -69,10 +72,10 @@ public static partial class AddWeeklyAvailability
             UserId = userId,
         }; 
       var conflict =  context.WeeklyTimeAvailabilities.Select(x => x.UserId == userId && x.DayOfWeek == command.DayOfWeek &&
-           (command.StartTime < x.EndTime && command.EndTime > x.EndTime) || 
+           ((command.StartTime < x.EndTime && command.EndTime > x.EndTime) || 
            (command.StartTime < x.StartTime && command.EndTime > x.StartTime) || 
            (command.StartTime >= x.StartTime && command.EndTime <= x.EndTime)
-           );
+           ));
         
         if (await conflict.AnyAsync(x => x == true,token))
         {
